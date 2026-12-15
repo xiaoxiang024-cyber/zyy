@@ -4,9 +4,12 @@ const STORAGE_KEY = 'inventory_pwa_v1';
 const TYPE_LABEL = { in: '入库', out: '出库', check: '盘点' };
 
 let state = loadState();
-let currentTab = 'stock';
+let currentTab = 'home';
 let search = '';
+let outSearch = '';
 let txnFilter = 'all';
+
+const TITLES = { home: '库存管理', stock: '入库', out: '出库', check: '盘点', more: '备份', txn: '流水记录' };
 
 function loadState() {
   try {
@@ -68,10 +71,60 @@ function itemHtml(it) {
     '</div>' +
     '<div class="item-actions">' +
       '<button class="btn sm" data-act="in" data-id="' + it.id + '">入库</button>' +
-      '<button class="btn sm" data-act="out" data-id="' + it.id + '">出库</button>' +
       '<button class="btn sm ghost" data-act="edit" data-id="' + it.id + '">编辑</button>' +
     '</div>' +
   '</div>';
+}
+
+function renderHome(view) {
+  const low = state.items.filter((it) => it.stock <= 0 || (it.min > 0 && it.stock < it.min)).length;
+  view.innerHTML =
+    '<div class="summary">共 <b>' + state.items.length + '</b> 种商品' +
+      (low ? ' · <span class="bad-text">' + low + ' 项需补货</span>' : '') + '</div>' +
+    '<div class="home-grid">' +
+      '<button class="tile in" data-goto="stock"><span class="ico">📥</span>入库</button>' +
+      '<button class="tile out" data-goto="out"><span class="ico">📤</span>出库</button>' +
+      '<button class="tile check" data-goto="check"><span class="ico">📋</span>盘点</button>' +
+      '<button class="tile backup" data-goto="more"><span class="ico">💾</span>备份（导出 Excel）</button>' +
+    '</div>';
+}
+
+function renderOut(view) {
+  view.innerHTML =
+    '<div class="summary">选择商品，点“出库”</div>' +
+    '<div class="toolbar">' +
+      '<input id="outSearch" type="search" placeholder="搜索品名 / 规格" value="' + esc(outSearch) + '">' +
+    '</div>' +
+    '<div id="outList"></div>';
+  const s = document.getElementById('outSearch');
+  if (s) s.addEventListener('input', (e) => { outSearch = e.target.value; renderOutList(); });
+  renderOutList();
+}
+
+function renderOutList() {
+  const box = document.getElementById('outList');
+  if (!box) return;
+  const q = outSearch.trim().toLowerCase();
+  let list = state.items;
+  if (q) {
+    list = list.filter((it) => ((it.name || '') + ' ' + (it.spec || '')).toLowerCase().indexOf(q) >= 0);
+  }
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">' +
+      (state.items.length ? '没有匹配的商品' : '还没有商品，请先在“入库”里添加') + '</div>';
+    return;
+  }
+  box.innerHTML = list.map((it) => {
+    const cls = it.stock <= 0 ? 'bad' : (it.min > 0 && it.stock < it.min ? 'warn' : 'ok');
+    return '<div class="card">' +
+      '<div class="item-head">' +
+        '<div><div class="item-name">' + esc(it.name) + '</div>' +
+        '<div class="item-sub">' + esc(it.spec || '—') + ' · 库存 ' + fmt(it.stock) + ' ' + esc(it.unit || '') + '</div></div>' +
+        '<div class="stock ' + cls + '">' + fmt(it.stock) + '<span>' + esc(it.unit || '') + '</span></div>' +
+      '</div>' +
+      '<div class="item-actions"><button class="btn sm" data-act="out" data-id="' + it.id + '">出库</button></div>' +
+    '</div>';
+  }).join('');
 }
 
 function renderStock(view) {
@@ -173,6 +226,7 @@ function renderMore(view) {
   view.innerHTML =
     '<div class="card">' +
       '<button class="btn primary block" data-act="exportExcel">导出 Excel（库存 + 流水 + 盘点）</button>' +
+      '<button class="btn block" data-goto="txn">查看流水记录</button>' +
       '<button class="btn block" data-act="backup">导出备份 JSON</button>' +
       '<label class="btn block">导入备份 JSON<input type="file" id="importFile" accept=".json,application/json" hidden></label>' +
       '<button class="btn block danger" data-act="clear">清空所有数据</button>' +
@@ -181,20 +235,24 @@ function renderMore(view) {
 }
 
 function render() {
-  document.querySelectorAll('.nav-btn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.tab === currentTab);
-  });
   const view = document.getElementById('view');
   if (!view) return;
-  if (currentTab === 'stock') renderStock(view);
+  const brand = document.getElementById('brand');
+  if (brand) brand.textContent = TITLES[currentTab] || '库存管理';
+  const back = document.getElementById('backBtn');
+  if (back) back.hidden = (currentTab === 'home');
+  if (currentTab === 'home') renderHome(view);
+  else if (currentTab === 'stock') renderStock(view);
+  else if (currentTab === 'out') renderOut(view);
   else if (currentTab === 'txn') renderTxns(view);
   else if (currentTab === 'check') renderCheck(view);
   else renderMore(view);
 }
 
 function onViewClick(e) {
-  const btn = e.target.closest('[data-act]');
+  const btn = e.target.closest('[data-act], [data-goto]');
   if (!btn) return;
+  if (btn.dataset.goto) { currentTab = btn.dataset.goto; render(); return; }
   const act = btn.dataset.act;
   const id = btn.dataset.id;
   if (act === 'add') openItemModal(null);
@@ -455,9 +513,8 @@ function clearData() {
 }
 
 function init() {
-  document.querySelectorAll('.nav-btn').forEach((b) => {
-    b.addEventListener('click', () => { currentTab = b.dataset.tab; render(); });
-  });
+  const back = document.getElementById('backBtn');
+  if (back) back.addEventListener('click', () => { currentTab = 'home'; render(); });
   const view = document.getElementById('view');
   view.addEventListener('click', onViewClick);
   view.addEventListener('input', onViewInput);
