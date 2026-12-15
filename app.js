@@ -1,0 +1,473 @@
+'use strict';
+
+const STORAGE_KEY = 'inventory_pwa_v1';
+const TYPE_LABEL = { in: '入库', out: '出库', check: '盘点' };
+
+let state = loadState();
+let currentTab = 'stock';
+let search = '';
+let txnFilter = 'all';
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && Array.isArray(p.items)) {
+        if (!Array.isArray(p.txns)) p.txns = [];
+        return p;
+      }
+    }
+  } catch (e) { }
+  return { items: [], txns: [] };
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {
+    alert('保存失败：浏览器存储空间可能不足');
+  }
+}
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+function fmt(n) {
+  const v = Math.round(Number(n) * 1000) / 1000;
+  return Number.isFinite(v) ? String(v) : '0';
+}
+
+function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+function fmtDate(ts) {
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+    ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
+function byId(id) { return state.items.find((x) => x.id === id); }
+
+function itemHtml(it) {
+  const cls = it.stock <= 0 ? 'bad' : (it.min > 0 && it.stock < it.min ? 'warn' : 'ok');
+  return '<div class="card">' +
+    '<div class="item-head">' +
+      '<div>' +
+        '<div class="item-name">' + esc(it.name) + '</div>' +
+        '<div class="item-sub">' + esc(it.spec || '—') + ' · ' + esc(it.unit || '') +
+          (it.min > 0 ? ' · 最低 ' + fmt(it.min) : '') + '</div>' +
+      '</div>' +
+      '<div class="stock ' + cls + '">' + fmt(it.stock) + '<span>' + esc(it.unit || '') + '</span></div>' +
+    '</div>' +
+    '<div class="item-actions">' +
+      '<button class="btn sm" data-act="in" data-id="' + it.id + '">入库</button>' +
+      '<button class="btn sm" data-act="out" data-id="' + it.id + '">出库</button>' +
+      '<button class="btn sm ghost" data-act="edit" data-id="' + it.id + '">编辑</button>' +
+    '</div>' +
+  '</div>';
+}
+
+function renderStock(view) {
+  const low = state.items.filter((it) => it.stock <= 0 || (it.min > 0 && it.stock < it.min)).length;
+  view.innerHTML =
+    '<div class="summary">共 <b>' + state.items.length + '</b> 种商品' +
+      (low ? ' · <span class="bad-text">' + low + ' 项需补货</span>' : '') + '</div>' +
+    '<div class="toolbar">' +
+      '<input id="search" type="search" placeholder="搜索品名 / 规格" value="' + esc(search) + '">' +
+      '<button class="btn primary" data-act="add">＋ 商品</button>' +
+    '</div>' +
+    '<div id="stockList"></div>';
+  const s = document.getElementById('search');
+  if (s) s.addEventListener('input', (e) => { search = e.target.value; renderStockList(); });
+  renderStockList();
+}
+
+function renderStockList() {
+  const box = document.getElementById('stockList');
+  if (!box) return;
+  const q = search.trim().toLowerCase();
+  let list = state.items;
+  if (q) {
+    list = list.filter((it) => ((it.name || '') + ' ' + (it.spec || '')).toLowerCase().indexOf(q) >= 0);
+  }
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">' +
+      (state.items.length ? '没有匹配的商品' : '还没有商品，点右上角“＋ 商品”添加') + '</div>';
+    return;
+  }
+  box.innerHTML = list.map(itemHtml).join('');
+}
+
+function renderTxns(view) {
+  view.innerHTML =
+    '<div class="toolbar">' +
+      '<select id="txnFilter">' +
+        '<option value="all">全部</option>' +
+        '<option value="in">入库</option>' +
+        '<option value="out">出库</option>' +
+        '<option value="check">盘点</option>' +
+      '</select>' +
+    '</div>' +
+    '<div id="txnList"></div>';
+  const sel = document.getElementById('txnFilter');
+  sel.value = txnFilter;
+  sel.addEventListener('change', (e) => { txnFilter = e.target.value; renderTxnList(); });
+  renderTxnList();
+}
+
+function renderTxnList() {
+  const box = document.getElementById('txnList');
+  if (!box) return;
+  let list = state.txns.slice().reverse();
+  if (txnFilter !== 'all') list = list.filter((t) => t.type === txnFilter);
+  list = list.slice(0, 500);
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">暂无流水</div>';
+    return;
+  }
+  box.innerHTML = list.map((t) => {
+    const sign = t.qty > 0 ? '+' : '';
+    return '<div class="card txn">' +
+      '<div class="txn-main">' +
+        '<div class="name">' + esc(t.name) + '<span class="tag ' + t.type + '">' + (TYPE_LABEL[t.type] || t.type) + '</span></div>' +
+        '<div class="item-sub">' + fmtDate(t.ts) + ' · ' + fmt(t.before) + ' → ' + fmt(t.after) +
+          (t.note ? ' · ' + esc(t.note) : '') + '</div>' +
+      '</div>' +
+      '<div class="txn-qty ' + (t.qty < 0 ? 'neg' : 'pos') + '">' + sign + fmt(t.qty) + '</div>' +
+    '</div>';
+  }).join('');
+}
+
+function renderCheck(view) {
+  let cards = '';
+  if (state.items.length) {
+    cards = state.items.map((it) =>
+      '<div class="card check-item" data-id="' + it.id + '">' +
+        '<div class="item-head">' +
+          '<div>' +
+            '<div class="item-name">' + esc(it.name) + '</div>' +
+            '<div class="item-sub">' + esc(it.spec || '—') + ' · 账面 ' + fmt(it.stock) + ' ' + esc(it.unit || '') + '</div>' +
+          '</div>' +
+          '<input class="qty-input" type="number" inputmode="decimal" min="0" step="any" placeholder="实盘" data-check="' + it.id + '">' +
+        '</div>' +
+        '<div class="diff" data-diff="' + it.id + '"></div>' +
+      '</div>'
+    ).join('');
+  } else {
+    cards = '<div class="empty">还没有商品</div>';
+  }
+  view.innerHTML =
+    '<div class="hint">填写每个商品的实盘数量（留空表示不盘），提交后自动算出盘盈/盘亏并记入盘点记录。</div>' +
+    '<div id="checkList">' + cards + '</div>' +
+    '<button class="btn primary block" data-act="submitCheck">提交盘点</button>';
+}
+
+function renderMore(view) {
+  view.innerHTML =
+    '<div class="card">' +
+      '<button class="btn primary block" data-act="exportExcel">导出 Excel（库存 + 流水 + 盘点）</button>' +
+      '<button class="btn block" data-act="backup">导出备份 JSON</button>' +
+      '<label class="btn block">导入备份 JSON<input type="file" id="importFile" accept=".json,application/json" hidden></label>' +
+      '<button class="btn block danger" data-act="clear">清空所有数据</button>' +
+    '</div>' +
+    '<div class="note-box">数据保存在本机浏览器里，换手机、清除网站数据或卸载主屏幕 App 会丢失。请定期“导出备份 JSON”存到“文件”App 或微信收藏。<br>已添加到主屏幕后，断网也能使用。</div>';
+}
+
+function render() {
+  document.querySelectorAll('.nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === currentTab);
+  });
+  const view = document.getElementById('view');
+  if (!view) return;
+  if (currentTab === 'stock') renderStock(view);
+  else if (currentTab === 'txn') renderTxns(view);
+  else if (currentTab === 'check') renderCheck(view);
+  else renderMore(view);
+}
+
+function onViewClick(e) {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const id = btn.dataset.id;
+  if (act === 'add') openItemModal(null);
+  else if (act === 'edit') openItemModal(byId(id));
+  else if (act === 'in' || act === 'out') openTxnModal(act, id);
+  else if (act === 'submitCheck') submitCheck();
+  else if (act === 'exportExcel') exportExcel();
+  else if (act === 'backup') backupJson();
+  else if (act === 'clear') clearData();
+}
+
+function onViewInput(e) {
+  const el = e.target;
+  if (!el.matches || !el.matches('[data-check]')) return;
+  const id = el.dataset.check;
+  const item = byId(id);
+  if (!item) return;
+  const diffEl = document.querySelector('[data-diff="' + id + '"]');
+  if (!diffEl) return;
+  const v = el.value;
+  if (v === '') { diffEl.textContent = ''; diffEl.className = 'diff'; return; }
+  const n = Number(v);
+  if (isNaN(n)) { diffEl.textContent = '请输入数字'; diffEl.className = 'diff'; return; }
+  const d = n - item.stock;
+  if (d === 0) {
+    diffEl.textContent = '差异 0 · 一致';
+    diffEl.className = 'diff ok';
+  } else {
+    diffEl.textContent = '差异 ' + (d > 0 ? '+' : '') + fmt(d) + (d > 0 ? '（盘盈）' : '（盘亏）');
+    diffEl.className = 'diff ' + (d > 0 ? 'pos' : 'neg');
+  }
+}
+
+function onViewChange(e) {
+  if (e.target.id === 'importFile') importFile(e);
+}
+
+function submitCheck() {
+  const inputs = document.querySelectorAll('[data-check]');
+  let count = 0;
+  inputs.forEach((inp) => {
+    if (inp.value === '') return;
+    const n = Number(inp.value);
+    if (isNaN(n) || n < 0) return;
+    const item = byId(inp.dataset.check);
+    if (!item) return;
+    const before = item.stock;
+    const after = n;
+    if (after === before) return;
+    item.stock = after;
+    state.txns.push({
+      id: uid(), ts: Date.now(), itemId: item.id, name: item.name,
+      spec: item.spec, unit: item.unit, type: 'check',
+      qty: after - before, before: before, after: after, note: ''
+    });
+    count++;
+  });
+  if (count === 0) {
+    alert('没有需要调整的项目（只有实盘数与账面不同才会记录）');
+    return;
+  }
+  saveState();
+  render();
+  alert('盘点完成，调整了 ' + count + ' 项');
+}
+
+function showModal(html) {
+  const m = document.getElementById('modal');
+  m.innerHTML = '<div class="sheet">' + html + '</div>';
+  m.classList.add('show');
+}
+
+function closeModal() {
+  const m = document.getElementById('modal');
+  m.classList.remove('show');
+  m.innerHTML = '';
+}
+
+function openItemModal(item) {
+  const editing = !!item;
+  showModal(
+    '<h3>' + (editing ? '编辑商品' : '新增商品') + '</h3>' +
+    '<form id="itemForm">' +
+      '<label>品名<input name="name" required value="' + esc(item ? item.name : '') + '"></label>' +
+      '<label>规格<input name="spec" value="' + esc(item ? item.spec : '') + '" placeholder="可选"></label>' +
+      '<label>单位<input name="unit" value="' + esc(item ? item.unit : '个') + '" placeholder="个 / 箱 / 包"></label>' +
+      '<label>最低库存<input name="min" type="number" inputmode="decimal" step="any" min="0" value="' + (item ? fmt(item.min) : '0') + '"></label>' +
+      '<div class="form-actions">' +
+        '<button type="button" class="btn ghost" id="cancelBtn">取消</button>' +
+        '<button type="submit" class="btn primary">保存</button>' +
+      '</div>' +
+    '</form>'
+  );
+  document.getElementById('cancelBtn').onclick = closeModal;
+  document.getElementById('itemForm').onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const name = f.elements['name'].value.trim();
+    if (!name) { alert('请填写品名'); return; }
+    const spec = f.elements['spec'].value.trim();
+    const unit = f.elements['unit'].value.trim() || '个';
+    const min = Math.max(0, Number(f.elements['min'].value) || 0);
+    if (editing) {
+      item.name = name; item.spec = spec; item.unit = unit; item.min = min;
+    } else {
+      state.items.push({ id: uid(), name: name, spec: spec, unit: unit, stock: 0, min: min });
+    }
+    saveState();
+    closeModal();
+    render();
+  };
+}
+
+function openTxnModal(type, id) {
+  const item = byId(id);
+  if (!item) return;
+  const isIn = type === 'in';
+  showModal(
+    '<h3>' + (isIn ? '入库' : '出库') + ' · ' + esc(item.name) + '</h3>' +
+    '<div class="item-sub">当前库存：' + fmt(item.stock) + ' ' + esc(item.unit || '') + '</div>' +
+    '<form id="txnForm" style="margin-top:10px">' +
+      '<label>数量<input name="qty" type="number" inputmode="decimal" step="any" min="0" required></label>' +
+      '<label>备注<input name="note" placeholder="可选"></label>' +
+      '<div class="form-actions">' +
+        '<button type="button" class="btn ghost" id="cancelBtn2">取消</button>' +
+        '<button type="submit" class="btn primary">确定</button>' +
+      '</div>' +
+    '</form>'
+  );
+  document.getElementById('cancelBtn2').onclick = closeModal;
+  document.getElementById('txnForm').onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const qty = Number(f.elements['qty'].value);
+    const note = f.elements['note'].value.trim();
+    if (!(qty > 0)) { alert('数量要大于 0'); return; }
+    if (!isIn && qty > item.stock) {
+      alert('库存不足，当前只有 ' + fmt(item.stock) + ' ' + (item.unit || '') + '。如需调整请用“盘点”。');
+      return;
+    }
+    const before = item.stock;
+    const after = isIn ? before + qty : before - qty;
+    item.stock = after;
+    state.txns.push({
+      id: uid(), ts: Date.now(), itemId: item.id, name: item.name,
+      spec: item.spec, unit: item.unit, type: type, qty: qty,
+      before: before, after: after, note: note
+    });
+    saveState();
+    closeModal();
+    render();
+  };
+}
+
+async function saveBlob(blob, filename) {
+  try {
+    if (navigator.canShare && typeof File !== 'undefined') {
+      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      }
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function exportExcel() {
+  if (typeof XLSX === 'undefined') { alert('Excel 组件未加载，请刷新后重试'); return; }
+  const wb = XLSX.utils.book_new();
+
+  const stockRows = state.items.map((it) => ({
+    品名: it.name, 规格: it.spec || '', 单位: it.unit || '',
+    当前库存: it.stock, 最低库存: it.min || 0,
+    状态: it.stock <= 0 ? '缺货' : (it.min > 0 && it.stock < it.min ? '低库存' : '正常')
+  }));
+  const wsStock = XLSX.utils.json_to_sheet(stockRows.length ? stockRows : [{ 品名: '（暂无商品）' }]);
+  XLSX.utils.book_append_sheet(wb, wsStock, '库存');
+
+  const txnRows = state.txns.slice().reverse().map((t) => ({
+    时间: fmtDate(t.ts), 品名: t.name, 规格: t.spec || '', 单位: t.unit || '',
+    类型: TYPE_LABEL[t.type] || t.type, 数量: t.qty, 变动前: t.before, 变动后: t.after,
+    备注: t.note || ''
+  }));
+  const wsTxn = XLSX.utils.json_to_sheet(txnRows.length ? txnRows : [{ 时间: '（暂无流水）' }]);
+  XLSX.utils.book_append_sheet(wb, wsTxn, '流水');
+
+  const checkRows = state.txns.filter((t) => t.type === 'check').slice().reverse().map((t) => ({
+    时间: fmtDate(t.ts), 品名: t.name, 规格: t.spec || '', 单位: t.unit || '',
+    账面数量: t.before, 实盘数量: t.after, 差异: t.qty, 备注: t.note || ''
+  }));
+  const wsCheck = XLSX.utils.json_to_sheet(checkRows.length ? checkRows : [{ 时间: '（暂无盘点记录）' }]);
+  XLSX.utils.book_append_sheet(wb, wsCheck, '盘点记录');
+
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const d = new Date();
+  const name = '库存管理_' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.xlsx';
+  saveBlob(blob, name);
+}
+
+function backupJson() {
+  const data = JSON.stringify(state, null, 2);
+  const blob = new Blob([data], { type: 'application/json' });
+  const d = new Date();
+  const name = '库存备份_' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
+  saveBlob(blob, name);
+}
+
+function importFile(e) {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (!data || !Array.isArray(data.items)) throw new Error('文件格式不对（缺少 items）');
+      if (!confirm('导入会覆盖当前所有数据，确定继续？')) return;
+      const items = data.items.map((it) => ({
+        id: String(it.id || uid()), name: String(it.name || ''),
+        spec: String(it.spec || ''), unit: String(it.unit || '个'),
+        stock: Number(it.stock) || 0, min: Number(it.min) || 0
+      }));
+      const txns = Array.isArray(data.txns) ? data.txns.map((t) => ({
+        id: String(t.id || uid()), ts: Number(t.ts) || Date.now(),
+        itemId: String(t.itemId || ''), name: String(t.name || ''),
+        spec: String(t.spec || ''), unit: String(t.unit || ''),
+        type: String(t.type || 'in'), qty: Number(t.qty) || 0,
+        before: Number(t.before) || 0, after: Number(t.after) || 0,
+        note: String(t.note || '')
+      })) : [];
+      state = { items: items, txns: txns };
+      saveState();
+      render();
+      alert('导入成功');
+    } catch (err) {
+      alert('导入失败：' + (err.message || err));
+    }
+  };
+  reader.readAsText(file);
+}
+
+function clearData() {
+  if (!confirm('确定清空所有商品和流水？此操作不可恢复！')) return;
+  state = { items: [], txns: [] };
+  saveState();
+  render();
+}
+
+function init() {
+  document.querySelectorAll('.nav-btn').forEach((b) => {
+    b.addEventListener('click', () => { currentTab = b.dataset.tab; render(); });
+  });
+  const view = document.getElementById('view');
+  view.addEventListener('click', onViewClick);
+  view.addEventListener('input', onViewInput);
+  view.addEventListener('change', onViewChange);
+  const modal = document.getElementById('modal');
+  modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+  render();
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => { });
+  }
+}
+
+document.addEventListener('DOMContentLoaded', init);
