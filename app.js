@@ -523,7 +523,7 @@ function init() {
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
   render();
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => { });
+    navigator.serviceWorker.register('./sw.js?v=3').catch(() => { });
   }
 }
 
