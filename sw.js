@@ -1,4 +1,4 @@
-const CACHE = 'inventory-v10';
+const CACHE = 'inventory-v11';
 const ASSETS = [
   './', './index.html', './style.css', './app.js', './manifest.json',
   './xlsx.full.min.js', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-180.png'
