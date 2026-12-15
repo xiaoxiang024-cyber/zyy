@@ -188,6 +188,7 @@ function renderItemDetail(view, it) {
         '<div class="txn-main">' +
           '<div class="name">' + (TYPE_LABEL[t.type] || t.type) + '<span class="tag ' + t.type + '">' + fmtDate(t.ts) + '</span></div>' +
           '<div class="item-sub">' + fmt(t.before) + ' → ' + fmt(t.after) +
+            (t.receiver ? ' · 领取人：' + esc(t.receiver) : '') +
             (t.note ? ' · ' + esc(t.note) : '') + '</div>' +
         '</div>' +
         '<div class="txn-qty ' + (t.qty < 0 ? 'neg' : 'pos') + '">' + sign + fmt(t.qty) + '</div>' +
@@ -258,6 +259,7 @@ function renderTxnList() {
       '<div class="txn-main">' +
         '<div class="name">' + esc(t.name) + '<span class="tag ' + t.type + '">' + (TYPE_LABEL[t.type] || t.type) + '</span></div>' +
         '<div class="item-sub">' + fmtDate(t.ts) + ' · ' + fmt(t.before) + ' → ' + fmt(t.after) +
+          (t.receiver ? ' · 领取人：' + esc(t.receiver) : '') +
           (t.note ? ' · ' + esc(t.note) : '') + '</div>' +
       '</div>' +
       '<div class="txn-qty ' + (t.qty < 0 ? 'neg' : 'pos') + '">' + sign + fmt(t.qty) + '</div>' +
@@ -484,6 +486,7 @@ function openTxnModal(type, id) {
     '<div class="item-sub">当前库存：' + fmt(item.stock) + ' ' + esc(item.unit || '') + '</div>' +
     '<form id="txnForm" style="margin-top:10px">' +
       '<label>数量<input name="qty" type="number" inputmode="decimal" step="any" min="0" required></label>' +
+      (isIn ? '' : '<label>领取人<input name="receiver" required placeholder="谁领的"></label>') +
       '<label>时间<input name="time" type="datetime-local" value="' + toLocalInput(Date.now()) + '" required></label>' +
       '<label>备注<input name="note" placeholder="可选"></label>' +
       '<div class="form-actions">' +
@@ -498,6 +501,7 @@ function openTxnModal(type, id) {
     const f = e.target;
     const qty = Number(f.elements['qty'].value);
     const note = f.elements['note'].value.trim();
+    const receiver = isIn ? '' : (f.elements['receiver'].value || '').trim();
     let ts = Date.now();
     const tv = f.elements['time'].value;
     if (tv) {
@@ -505,6 +509,7 @@ function openTxnModal(type, id) {
       if (!isNaN(d.getTime())) ts = d.getTime();
     }
     if (!(qty > 0)) { alert('数量要大于 0'); return; }
+    if (!isIn && !receiver) { alert('请填写领取人'); return; }
     if (!isIn && qty > item.stock) {
       alert('库存不足，当前只有 ' + fmt(item.stock) + ' ' + (item.unit || '') + '。');
       return;
@@ -515,7 +520,7 @@ function openTxnModal(type, id) {
     state.txns.push({
       id: uid(), ts: ts, itemId: item.id, name: item.name,
       spec: item.spec, unit: item.unit, type: type, qty: qty,
-      before: before, after: after, note: note
+      before: before, after: after, receiver: receiver, note: note
     });
     saveState();
     closeModal();
@@ -559,7 +564,7 @@ function exportExcel() {
   const txnRows = state.txns.slice().reverse().map((t) => ({
     时间: fmtDate(t.ts), 品名: t.name, 规格: t.spec || '', 单位: t.unit || '',
     类型: TYPE_LABEL[t.type] || t.type, 数量: t.qty, 变动前: t.before, 变动后: t.after,
-    备注: t.note || ''
+    领取人: t.receiver || '', 备注: t.note || ''
   }));
   const wsTxn = XLSX.utils.json_to_sheet(txnRows.length ? txnRows : [{ 时间: '（暂无记录）' }]);
   XLSX.utils.book_append_sheet(wb, wsTxn, '出入库记录');
@@ -600,7 +605,7 @@ function importFile(e) {
         spec: String(t.spec || ''), unit: String(t.unit || ''),
         type: String(t.type || 'in'), qty: Number(t.qty) || 0,
         before: Number(t.before) || 0, after: Number(t.after) || 0,
-        note: String(t.note || '')
+        receiver: String(t.receiver || ''), note: String(t.note || '')
       })) : [];
       state = { items: items, txns: txns };
       saveState();
@@ -635,7 +640,7 @@ function init() {
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
   render();
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=9').catch(() => { });
+    navigator.serviceWorker.register('./sw.js?v=10').catch(() => { });
   }
 }
 
