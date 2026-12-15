@@ -15,15 +15,10 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">库存管理</div>
+  <button class="back-btn" id="backBtn" aria-label="返回" hidden>←</button>
+  <div class="brand" id="brand">库存管理</div>
 </header>
 <main id="view"></main>
-<nav class="tabbar">
-  <button class="nav-btn" data-tab="stock">商品</button>
-  <button class="nav-btn" data-tab="txn">流水</button>
-  <button class="nav-btn" data-tab="check">盘点</button>
-  <button class="nav-btn" data-tab="more">更多</button>
-</nav>
 <div id="modal" class="modal"></div>
 <script src="./xlsx.full.min.js"></script>
 <script src="./app.js"></script>
