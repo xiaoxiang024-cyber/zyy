@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="库存管理">
+<meta name="theme-color" content="#2e9e7a">
+<title>库存管理</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icons/icon-180.png">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">库存管理</div>
+</header>
+<main id="view"></main>
+<nav class="tabbar">
+  <button class="nav-btn" data-tab="stock">商品</button>
+  <button class="nav-btn" data-tab="txn">流水</button>
+  <button class="nav-btn" data-tab="check">盘点</button>
+  <button class="nav-btn" data-tab="more">更多</button>
+</nav>
+<div id="modal" class="modal"></div>
+<script src="./xlsx.full.min.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
