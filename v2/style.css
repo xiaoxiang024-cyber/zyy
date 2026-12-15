@@ -46,6 +46,8 @@ body {
 .tile.backup { color: #2a6fb0; }
 .item-click { cursor: pointer; }
 .item-click:active { opacity: .75; }
+.home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tile { min-width: 0; white-space: normal; word-break: break-word; line-height: 1.3; }
 .credit { text-align: center; font-size: 14px; color: var(--muted); margin-top: 8px; line-height: 1.7; }
 .credit .warn-line { color: var(--red); font-weight: 600; }
 
