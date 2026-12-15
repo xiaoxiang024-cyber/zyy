@@ -1,7 +1,7 @@
 'use strict';
 
 const STORAGE_KEY = 'inventory_pwa_v1';
-const TYPE_LABEL = { in: '入库', out: '出库', check: '盘点' };
+const TYPE_LABEL = { in: '入库', out: '出库', check: '盘点', set: '库存调整' };
 
 let state = loadState();
 let currentTab = 'home';
@@ -60,13 +60,12 @@ function fmtDate(ts) {
 function byId(id) { return state.items.find((x) => x.id === id); }
 
 function itemHtml(it) {
-  const cls = it.stock <= 0 ? 'bad' : (it.min > 0 && it.stock < it.min ? 'warn' : 'ok');
+  const cls = it.stock <= 0 ? 'bad' : 'ok';
   return '<div class="card">' +
     '<div class="item-head">' +
       '<div>' +
         '<div class="item-name">' + esc(it.name) + '</div>' +
-        '<div class="item-sub">' + esc(it.spec || '—') + ' · ' + esc(it.unit || '') +
-          (it.min > 0 ? ' · 最低 ' + fmt(it.min) : '') + '</div>' +
+        '<div class="item-sub">' + esc(it.spec || '—') + ' · ' + esc(it.unit || '') + '</div>' +
       '</div>' +
       '<div class="stock ' + cls + '">' + fmt(it.stock) + '<span>' + esc(it.unit || '') + '</span></div>' +
     '</div>' +
@@ -79,10 +78,8 @@ function itemHtml(it) {
 }
 
 function renderHome(view) {
-  const low = state.items.filter((it) => it.stock <= 0 || (it.min > 0 && it.stock < it.min)).length;
   view.innerHTML =
-    '<div class="summary">共 <b>' + state.items.length + '</b> 种商品' +
-      (low ? ' · <span class="bad-text">' + low + ' 项需补货</span>' : '') + '</div>' +
+    '<div class="summary">共 <b>' + state.items.length + '</b> 种商品</div>' +
     '<div class="home-grid">' +
       '<button class="tile in" data-goto="stock"><span class="ico">📥</span>入库</button>' +
       '<button class="tile out" data-goto="out"><span class="ico">📤</span>出库</button>' +
@@ -117,7 +114,7 @@ function renderOutList() {
     return;
   }
   box.innerHTML = list.map((it) => {
-    const cls = it.stock <= 0 ? 'bad' : (it.min > 0 && it.stock < it.min ? 'warn' : 'ok');
+    const cls = it.stock <= 0 ? 'bad' : 'ok';
     return '<div class="card">' +
       '<div class="item-head">' +
         '<div><div class="item-name">' + esc(it.name) + '</div>' +
@@ -148,7 +145,7 @@ function renderInventoryList() {
   }
   const list = state.items.slice().sort((a, b) => (b.stock || 0) - (a.stock || 0));
   box.innerHTML = list.map((it) => {
-    const cls = it.stock <= 0 ? 'bad' : (it.min > 0 && it.stock < it.min ? 'warn' : 'ok');
+    const cls = it.stock <= 0 ? 'bad' : 'ok';
     return '<div class="card item-click" data-act="detail" data-id="' + it.id + '">' +
       '<div class="item-head">' +
         '<div><div class="item-name">' + esc(it.name) + '</div>' +
@@ -161,7 +158,7 @@ function renderInventoryList() {
 
 function renderItemDetail(view, it) {
   const list = state.txns.filter((t) => t.itemId === it.id).slice().reverse();
-  const cls = it.stock <= 0 ? 'bad' : (it.min > 0 && it.stock < it.min ? 'warn' : 'ok');
+  const cls = it.stock <= 0 ? 'bad' : 'ok';
   let html =
     '<div class="card">' +
       '<div class="item-head">' +
@@ -190,10 +187,8 @@ function renderItemDetail(view, it) {
 }
 
 function renderStock(view) {
-  const low = state.items.filter((it) => it.stock <= 0 || (it.min > 0 && it.stock < it.min)).length;
   view.innerHTML =
-    '<div class="summary">共 <b>' + state.items.length + '</b> 种商品' +
-      (low ? ' · <span class="bad-text">' + low + ' 项需补货</span>' : '') + '</div>' +
+    '<div class="summary">共 <b>' + state.items.length + '</b> 种商品</div>' +
     '<div class="toolbar">' +
       '<input id="search" type="search" placeholder="搜索品名 / 规格" value="' + esc(search) + '">' +
       '<button class="btn primary" data-act="add">＋ 商品</button>' +
@@ -425,7 +420,7 @@ function openItemModal(item) {
       '<label>品名<input name="name" required value="' + esc(item ? item.name : '') + '"></label>' +
       '<label>规格<input name="spec" value="' + esc(item ? item.spec : '') + '" placeholder="可选"></label>' +
       '<label>单位<input name="unit" value="' + esc(item ? item.unit : '个') + '" placeholder="个 / 箱 / 包"></label>' +
-      '<label>最低库存<input name="min" type="number" inputmode="decimal" step="any" min="0" value="' + (item ? fmt(item.min) : '0') + '"></label>' +
+      '<label>当前库存<input name="stock" type="number" inputmode="decimal" step="any" min="0" value="' + (item ? fmt(item.stock) : '0') + '"></label>' +
       '<div class="form-actions">' +
         '<button type="button" class="btn ghost" id="cancelBtn">取消</button>' +
         '<button type="submit" class="btn primary">保存</button>' +
@@ -440,11 +435,28 @@ function openItemModal(item) {
     if (!name) { alert('请填写品名'); return; }
     const spec = f.elements['spec'].value.trim();
     const unit = f.elements['unit'].value.trim() || '个';
-    const min = Math.max(0, Number(f.elements['min'].value) || 0);
+    const stockVal = Math.max(0, Number(f.elements['stock'].value) || 0);
     if (editing) {
-      item.name = name; item.spec = spec; item.unit = unit; item.min = min;
+      const before = item.stock;
+      item.name = name; item.spec = spec; item.unit = unit; item.min = 0;
+      if (stockVal !== before) {
+        item.stock = stockVal;
+        state.txns.push({
+          id: uid(), ts: Date.now(), itemId: item.id, name: item.name,
+          spec: item.spec, unit: item.unit, type: 'set',
+          qty: stockVal - before, before: before, after: stockVal, note: '库存调整'
+        });
+      }
     } else {
-      state.items.push({ id: uid(), name: name, spec: spec, unit: unit, stock: 0, min: min });
+      const newItem = { id: uid(), name: name, spec: spec, unit: unit, stock: stockVal, min: 0 };
+      state.items.push(newItem);
+      if (stockVal > 0) {
+        state.txns.push({
+          id: uid(), ts: Date.now(), itemId: newItem.id, name: newItem.name,
+          spec: newItem.spec, unit: newItem.unit, type: 'in',
+          qty: stockVal, before: 0, after: stockVal, note: '初始库存'
+        });
+      }
     }
     saveState();
     closeModal();
@@ -521,8 +533,7 @@ function exportExcel() {
 
   const stockRows = state.items.map((it) => ({
     品名: it.name, 规格: it.spec || '', 单位: it.unit || '',
-    当前库存: it.stock, 最低库存: it.min || 0,
-    状态: it.stock <= 0 ? '缺货' : (it.min > 0 && it.stock < it.min ? '低库存' : '正常')
+    当前库存: it.stock
   }));
   const wsStock = XLSX.utils.json_to_sheet(stockRows.length ? stockRows : [{ 品名: '（暂无商品）' }]);
   XLSX.utils.book_append_sheet(wb, wsStock, '库存');
@@ -532,8 +543,8 @@ function exportExcel() {
     类型: TYPE_LABEL[t.type] || t.type, 数量: t.qty, 变动前: t.before, 变动后: t.after,
     备注: t.note || ''
   }));
-  const wsTxn = XLSX.utils.json_to_sheet(txnRows.length ? txnRows : [{ 时间: '（暂无流水）' }]);
-  XLSX.utils.book_append_sheet(wb, wsTxn, '流水');
+  const wsTxn = XLSX.utils.json_to_sheet(txnRows.length ? txnRows : [{ 时间: '（暂无记录）' }]);
+  XLSX.utils.book_append_sheet(wb, wsTxn, '出入库记录');
 
   const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   const blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -606,7 +617,7 @@ function init() {
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
   render();
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=4').catch(() => { });
+    navigator.serviceWorker.register('./sw.js?v=5').catch(() => { });
   }
 }
 
