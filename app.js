@@ -92,7 +92,11 @@ function renderHome(view) {
       '<button class="tile inv" data-goto="inv"><span class="ico">📦</span>当前库存</button>' +
       '<button class="tile backup" data-goto="more"><span class="ico">💾</span>备份（导出 Excel）</button>' +
     '</div>' +
-    '<div class="credit">周云野出入库软件</div>';
+    '<div class="credit">' +
+      '<div>周云野出入库软件</div>' +
+      '<div class="warn-line">⚠️不能清除浏览器缓存！！！</div>' +
+      '<div class="warn-line">⚠️换新手机一定得导出备份JSON</div>' +
+    '</div>';
 }
 
 function renderOut(view) {
@@ -631,7 +635,7 @@ function init() {
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
   render();
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=8').catch(() => { });
+    navigator.serviceWorker.register('./sw.js?v=9').catch(() => { });
   }
 }
 
