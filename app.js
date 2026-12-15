@@ -486,7 +486,7 @@ function openTxnModal(type, id) {
     '<div class="item-sub">当前库存：' + fmt(item.stock) + ' ' + esc(item.unit || '') + '</div>' +
     '<form id="txnForm" style="margin-top:10px">' +
       '<label>数量<input name="qty" type="number" inputmode="decimal" step="any" min="0" required></label>' +
-      (isIn ? '' : '<label>领取人<input name="receiver" required placeholder="谁领的"></label>') +
+      (isIn ? '' : '<label>领取人<input name="receiver" placeholder="可选，谁领的"></label>') +
       '<label>时间<input name="time" type="datetime-local" value="' + toLocalInput(Date.now()) + '" required></label>' +
       '<label>备注<input name="note" placeholder="可选"></label>' +
       '<div class="form-actions">' +
@@ -509,7 +509,6 @@ function openTxnModal(type, id) {
       if (!isNaN(d.getTime())) ts = d.getTime();
     }
     if (!(qty > 0)) { alert('数量要大于 0'); return; }
-    if (!isIn && !receiver) { alert('请填写领取人'); return; }
     if (!isIn && qty > item.stock) {
       alert('库存不足，当前只有 ' + fmt(item.stock) + ' ' + (item.unit || '') + '。');
       return;
@@ -640,7 +639,7 @@ function init() {
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
   render();
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=10').catch(() => { });
+    navigator.serviceWorker.register('./sw.js?v=11').catch(() => { });
   }
 }
 
