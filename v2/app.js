@@ -57,6 +57,12 @@ function fmtDate(ts) {
     ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
 }
 
+function toLocalInput(ts) {
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+    'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
 function byId(id) { return state.items.find((x) => x.id === id); }
 
 function itemHtml(it) {
@@ -473,6 +479,7 @@ function openTxnModal(type, id) {
     '<div class="item-sub">当前库存：' + fmt(item.stock) + ' ' + esc(item.unit || '') + '</div>' +
     '<form id="txnForm" style="margin-top:10px">' +
       '<label>数量<input name="qty" type="number" inputmode="decimal" step="any" min="0" required></label>' +
+      '<label>时间<input name="time" type="datetime-local" value="' + toLocalInput(Date.now()) + '" required></label>' +
       '<label>备注<input name="note" placeholder="可选"></label>' +
       '<div class="form-actions">' +
         '<button type="button" class="btn ghost" id="cancelBtn2">取消</button>' +
@@ -486,6 +493,12 @@ function openTxnModal(type, id) {
     const f = e.target;
     const qty = Number(f.elements['qty'].value);
     const note = f.elements['note'].value.trim();
+    let ts = Date.now();
+    const tv = f.elements['time'].value;
+    if (tv) {
+      const d = new Date(tv);
+      if (!isNaN(d.getTime())) ts = d.getTime();
+    }
     if (!(qty > 0)) { alert('数量要大于 0'); return; }
     if (!isIn && qty > item.stock) {
       alert('库存不足，当前只有 ' + fmt(item.stock) + ' ' + (item.unit || '') + '。');
@@ -495,7 +508,7 @@ function openTxnModal(type, id) {
     const after = isIn ? before + qty : before - qty;
     item.stock = after;
     state.txns.push({
-      id: uid(), ts: Date.now(), itemId: item.id, name: item.name,
+      id: uid(), ts: ts, itemId: item.id, name: item.name,
       spec: item.spec, unit: item.unit, type: type, qty: qty,
       before: before, after: after, note: note
     });
@@ -531,10 +544,24 @@ function exportExcel() {
   if (typeof XLSX === 'undefined') { alert('Excel 组件未加载，请刷新后重试'); return; }
   const wb = XLSX.utils.book_new();
 
-  const stockRows = state.items.map((it) => ({
-    品名: it.name, 规格: it.spec || '', 单位: it.unit || '',
-    当前库存: it.stock
-  }));
+  const latest = (itemId, type) => {
+    let best = null;
+    for (const t of state.txns) {
+      if (t.itemId !== itemId || t.type !== type) continue;
+      if (!best || t.ts > best.ts) best = t;
+    }
+    return best;
+  };
+  const stockRows = state.items.map((it) => {
+    const li = latest(it.id, 'in');
+    const lo = latest(it.id, 'out');
+    return {
+      品名: it.name, 规格: it.spec || '', 单位: it.unit || '',
+      当前库存: it.stock,
+      入库时间: li ? fmtDate(li.ts) : '',
+      出库时间: lo ? fmtDate(lo.ts) : ''
+    };
+  });
   const wsStock = XLSX.utils.json_to_sheet(stockRows.length ? stockRows : [{ 品名: '（暂无商品）' }]);
   XLSX.utils.book_append_sheet(wb, wsStock, '库存');
 
@@ -617,7 +644,7 @@ function init() {
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
   render();
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=5').catch(() => { });
+    navigator.serviceWorker.register('./sw.js?v=7').catch(() => { });
   }
 }
 
