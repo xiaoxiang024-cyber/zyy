@@ -91,7 +91,8 @@ function renderHome(view) {
       '<button class="tile out" data-goto="out"><span class="ico">📤</span>出库</button>' +
       '<button class="tile inv" data-goto="inv"><span class="ico">📦</span>当前库存</button>' +
       '<button class="tile backup" data-goto="more"><span class="ico">💾</span>备份（导出 Excel）</button>' +
-    '</div>';
+    '</div>' +
+    '<div class="credit">周云野出入库软件</div>';
 }
 
 function renderOut(view) {
@@ -544,24 +545,10 @@ function exportExcel() {
   if (typeof XLSX === 'undefined') { alert('Excel 组件未加载，请刷新后重试'); return; }
   const wb = XLSX.utils.book_new();
 
-  const latest = (itemId, type) => {
-    let best = null;
-    for (const t of state.txns) {
-      if (t.itemId !== itemId || t.type !== type) continue;
-      if (!best || t.ts > best.ts) best = t;
-    }
-    return best;
-  };
-  const stockRows = state.items.map((it) => {
-    const li = latest(it.id, 'in');
-    const lo = latest(it.id, 'out');
-    return {
-      品名: it.name, 规格: it.spec || '', 单位: it.unit || '',
-      当前库存: it.stock,
-      入库时间: li ? fmtDate(li.ts) : '',
-      出库时间: lo ? fmtDate(lo.ts) : ''
-    };
-  });
+  const stockRows = state.items.map((it) => ({
+    品名: it.name, 规格: it.spec || '', 单位: it.unit || '',
+    当前库存: it.stock
+  }));
   const wsStock = XLSX.utils.json_to_sheet(stockRows.length ? stockRows : [{ 品名: '（暂无商品）' }]);
   XLSX.utils.book_append_sheet(wb, wsStock, '库存');
 
@@ -644,7 +631,7 @@ function init() {
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
   render();
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=7').catch(() => { });
+    navigator.serviceWorker.register('./sw.js?v=8').catch(() => { });
   }
 }
 
