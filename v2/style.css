@@ -42,7 +42,10 @@ body {
 .tile.in { color: #1e7f5c; }
 .tile.out { color: #c0392b; }
 .tile.check { color: #b37314; }
+.tile.inv { color: #2e9e7a; }
 .tile.backup { color: #2a6fb0; }
+.item-click { cursor: pointer; }
+.item-click:active { opacity: .75; }
 
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
